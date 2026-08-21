@@ -15,7 +15,12 @@
 #>
 [CmdletBinding()]
 param(
-    [string]$Configuration = 'Release'
+    [string]$Configuration = 'Release',
+    # Windows runtime for the host. Publishing RID-specific (but still framework-dependent)
+    # flattens Microsoft.Data.SqlClient + its native SNI into the app root, instead of a
+    # runtimes/ tree that IIS in-process hosting on shared hosts (MonsterASP) fails to probe.
+    # Use 'win-x86' if your MonsterASP app pool runs 32-bit.
+    [string]$Runtime = 'win-x64'
 )
 
 $ErrorActionPreference = 'Stop'
@@ -61,9 +66,15 @@ Copy-Item (Join-Path $appDir 'dist\*') $wwwroot -Recurse -Force
 Write-Host "Copied to $wwwroot"
 
 # 3. Publish the API ---------------------------------------------------------
-Step "3/3  Publishing the API ($Configuration)"
+Step "3/3  Publishing the API ($Configuration, $Runtime, framework-dependent)"
 if (Test-Path $publishDir) { Remove-Item $publishDir -Recurse -Force }
-Invoke-Native -Exe 'dotnet' -Arguments @('publish', $apiDir, '-c', $Configuration, '-o', $publishDir) -FailMessage 'dotnet publish failed.'
+Invoke-Native -Exe 'dotnet' -Arguments @(
+    'publish', $apiDir,
+    '-c', $Configuration,
+    '-r', $Runtime,
+    '--self-contained', 'false',
+    '-o', $publishDir
+) -FailMessage 'dotnet publish failed.'
 
 Write-Host "`nDone. Upload the contents of:" -ForegroundColor Green
 Write-Host "  $publishDir"

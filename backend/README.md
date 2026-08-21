@@ -321,6 +321,19 @@ schema is created automatically — EF Core migrations run on first startup. Ful
 
 ## Changelog
 
+### 2026-07-20 — Deploy fix: RID-specific publish so the SQL driver loads on MonsterASP
+- The host failed at boot with `Could not load file or assembly 'Microsoft.Data.SqlClient,
+  Version=6.0.0.0'` (`TypeInitializationException` in `SqlServerTypeMappingSource`). EF Core 10
+  pulls in Microsoft.Data.SqlClient 6.x, whose real driver + native SNI live under `runtimes/` —
+  a tree IIS in-process hosting doesn't reliably probe on shared hosting.
+- `build-uat.ps1` now publishes **RID-specific** (`-r win-x64 --self-contained false`), flattening
+  the driver and `Microsoft.Data.SqlClient.SNI.dll` into the app root. `-Runtime win-x86` for a
+  32-bit app pool.
+- `web.config` no longer hardcodes `processPath`/`arguments` — the SDK injects them to match the
+  publish (apphost `.exe` for the RID build).
+- Runbook: added a **deploy-clean** warning and a Troubleshooting section for this error.
+- Verified locally: the RID publish loads SqlClient, migrates, and serves SPA + API.
+
 ### 2026-07-20 — Deployment: single-site hosting for MonsterASP.NET (UAT)
 - **API now serves the SPA.** `Program.cs` adds `UseDefaultFiles` + `UseStaticFiles` and a
   `MapFallbackToFile("index.html")` for client-side routes. A `/api/{**rest}` catch-all makes
