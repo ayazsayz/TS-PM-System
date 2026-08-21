@@ -1,0 +1,48 @@
+name: Deploy admin (SuperAdmin portal)
+
+# Builds the SuperAdmin portal SPA and deploys it to its own MonsterASP site over FTP.
+# It talks to the same backend API as the main app, cross-origin via VITE_API_URL.
+
+on:
+  push:
+    branches: [uat]
+    paths:
+      - 'admin-portal/**'
+      - '.github/workflows/deploy-admin.yml'
+  workflow_dispatch: {}
+
+concurrency:
+  group: deploy-admin
+  cancel-in-progress: true
+
+jobs:
+  build-deploy:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: admin-portal
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: admin-portal/package-lock.json
+
+      - run: npm ci
+
+      - name: Build (production, API on the backend site)
+        run: npm run build
+        env:
+          VITE_API_URL: ${{ vars.BACKEND_API_URL }}
+
+      - name: Deploy to MonsterASP over FTP
+        uses: SamKirkland/FTP-Deploy-Action@v4.3.5
+        with:
+          server: ${{ secrets.ADMIN_FTP_SERVER }}
+          username: ${{ secrets.ADMIN_FTP_USER }}
+          password: ${{ secrets.ADMIN_FTP_PASSWORD }}
+          local-dir: admin-portal/dist/
+          server-dir: ${{ vars.ADMIN_FTP_DIR || '/wwwroot/' }}
+          dangerous-clean-slate: true

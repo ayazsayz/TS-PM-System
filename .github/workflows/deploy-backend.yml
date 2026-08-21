@@ -1,0 +1,85 @@
+name: Deploy backend (.NET API)
+
+# Builds the .NET 10 API (RID-flattened so Microsoft.Data.SqlClient loads on MonsterASP),
+# injects secrets into appsettings.Production.json, and deploys via Web Deploy (MSDeploy),
+# which recycles the app pool so locked DLLs don't block the upload.
+
+on:
+  push:
+    branches: [uat]
+    paths:
+      - 'backend/**'
+      - '.github/workflows/deploy-backend.yml'
+  workflow_dispatch: {}
+
+concurrency:
+  group: deploy-backend
+  cancel-in-progress: false   # never interrupt an in-flight deploy of the API
+
+jobs:
+  build-deploy:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Publish (Release, win-x64, framework-dependent)
+        shell: pwsh
+        run: >
+          dotnet publish backend/src/Tspm.Api/Tspm.Api.csproj
+          -c Release -r win-x64 --self-contained false
+          -o publish
+
+      - name: Inject secrets + CORS origins into appsettings.Production.json
+        shell: pwsh
+        env:
+          CONN: ${{ secrets.BACKEND_CONNECTION_STRING }}
+          JWT: ${{ secrets.BACKEND_JWT_KEY }}
+          APP_ORIGIN: ${{ vars.APP_ORIGIN }}     # e.g. https://tspm.runasp.net
+          ADMIN_ORIGIN: ${{ vars.ADMIN_ORIGIN }} # e.g. https://tspm-admin.runasp.net
+        run: |
+          if (-not $env:CONN) { throw 'BACKEND_CONNECTION_STRING secret is empty.' }
+          if (-not $env:JWT)  { throw 'BACKEND_JWT_KEY secret is empty.' }
+          $origins = @($env:APP_ORIGIN, $env:ADMIN_ORIGIN) | Where-Object { $_ }
+          if ($origins.Count -eq 0) { throw 'Set APP_ORIGIN / ADMIN_ORIGIN variables (the SPA URLs) for CORS.' }
+          # Build the file line-by-line so values are JSON-escaped (via ConvertTo-Json on each
+          # scalar) and AllowedOrigins is always a JSON array — PowerShell's ConvertTo-Json
+          # collapses a 1-element array to a scalar, which would silently disable CORS.
+          $connJson    = $env:CONN | ConvertTo-Json
+          $jwtJson     = $env:JWT  | ConvertTo-Json
+          $originsJson = ($origins | ForEach-Object { $_ | ConvertTo-Json }) -join ", "
+          $lines = @(
+            '{',
+            '  "Logging": { "LogLevel": { "Default": "Information", "Microsoft.AspNetCore": "Warning" } },',
+            '  "AllowedHosts": "*",',
+            '  "ConnectionStrings": { "DefaultConnection": ' + $connJson + ' },',
+            '  "Jwt": { "SigningKey": ' + $jwtJson + ' },',
+            '  "Cors": { "AllowedOrigins": [ ' + $originsJson + ' ] }',
+            '}'
+          )
+          ($lines -join "`n") | Set-Content 'publish/appsettings.Production.json' -Encoding UTF8
+          Write-Host "CORS origins: $($origins -join ', ')"
+
+      - name: Deploy via Web Deploy (MSDeploy)
+        shell: pwsh
+        env:
+          MS_HOST: ${{ secrets.BACKEND_MSDEPLOY_HOST }}     # publishUrl, e.g. site86601.siteasp.net
+          MS_SITE: ${{ secrets.BACKEND_MSDEPLOY_SITE }}     # msdeploySite, e.g. site86601
+          MS_USER: ${{ secrets.BACKEND_MSDEPLOY_USER }}
+          MS_PW:   ${{ secrets.BACKEND_MSDEPLOY_PASSWORD }}
+        run: |
+          $msdeploy = 'C:\Program Files\IIS\Microsoft Web Deploy V3\msdeploy.exe'
+          if (-not (Test-Path $msdeploy)) { throw "msdeploy.exe not found at $msdeploy" }
+          $computer = "https://$($env:MS_HOST)/msdeploy.axd?site=$($env:MS_SITE)"
+          $dest = "contentPath=$($env:MS_SITE),ComputerName=$computer,UserName=$($env:MS_USER),Password=$($env:MS_PW),AuthType=Basic"
+          & $msdeploy `
+            -verb:sync `
+            -source:contentPath="$PWD\publish" `
+            -dest:$dest `
+            -enableRule:AppOffline `
+            -allowUntrusted `
+            -retryAttempts:3
+          if ($LASTEXITCODE -ne 0) { throw "msdeploy failed with exit code $LASTEXITCODE" }

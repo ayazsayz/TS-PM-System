@@ -1,0 +1,51 @@
+name: Deploy app (main SPA)
+
+# Builds the main React SPA and deploys it to its own MonsterASP site over FTP.
+# The API is a separate site, so the SPA calls it cross-origin via VITE_API_URL.
+
+on:
+  push:
+    branches: [uat]
+    paths:
+      - 'app/**'
+      - '.github/workflows/deploy-app.yml'
+  workflow_dispatch: {}
+
+concurrency:
+  group: deploy-app
+  cancel-in-progress: true
+
+jobs:
+  build-deploy:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: app
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: app/package-lock.json
+
+      - run: npm ci
+
+      - name: Build (production, API on the backend site)
+        run: npm run build
+        env:
+          # The backend's public base URL, e.g. https://tspm-api.runasp.net (no trailing slash).
+          # Set as a repository *variable* (Settings → Secrets and variables → Actions → Variables).
+          VITE_API_URL: ${{ vars.BACKEND_API_URL }}
+
+      - name: Deploy to MonsterASP over FTP
+        uses: SamKirkland/FTP-Deploy-Action@v4.3.5
+        with:
+          server: ${{ secrets.APP_FTP_SERVER }}
+          username: ${{ secrets.APP_FTP_USER }}
+          password: ${{ secrets.APP_FTP_PASSWORD }}
+          local-dir: app/dist/
+          server-dir: ${{ vars.APP_FTP_DIR || '/wwwroot/' }}
+          # Mirror: delete files on the server that aren't in dist/ (clean deploy).
+          dangerous-clean-slate: true
