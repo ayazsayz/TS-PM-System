@@ -52,8 +52,8 @@ export function ImpersonationBanner() {
           />
         </svg>
         <span>
-          You are impersonating <strong>{info.actor}</strong>. Actions you take are being logged as
-          performed by <strong>{info.impersonatorEmail}</strong>.
+          You are impersonating <strong>{info.actor}</strong>. This session is controlled by{' '}
+          <strong>{info.impersonatorEmail}</strong> and expires when the timer ends.
           {remaining ? <span style={{ marginLeft: 8, opacity: 0.8 }}>(session ends in {remaining})</span> : null}
         </span>
       </div>

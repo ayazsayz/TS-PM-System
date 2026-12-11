@@ -24,4 +24,7 @@ public class CurrentUser : ICurrentUser
     public bool IsManager =>
         Principal?.IsInRole(IdentityRoles.Manager) == true ||
         Principal?.IsInRole(IdentityRoles.Admin) == true;
+
+    public bool IsImpersonating =>
+        !string.IsNullOrWhiteSpace(Principal?.FindFirstValue(ITokenService.ImpersonatorClaim));
 }

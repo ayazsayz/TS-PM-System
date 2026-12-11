@@ -7,4 +7,5 @@ public interface ICurrentUser
     bool IsAuthenticated { get; }
     IReadOnlyList<string> Roles { get; }
     bool IsManager { get; }
+    bool IsImpersonating { get; }
 }

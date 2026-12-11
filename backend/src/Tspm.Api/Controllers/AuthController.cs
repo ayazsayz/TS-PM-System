@@ -50,6 +50,8 @@ public class AuthController : ControllerBase
     [AllowWhilePasswordChangeRequired]
     public async Task<IActionResult> Logout()
     {
+        if (_currentUser.IsImpersonating)
+            return NoContent();
         if (_currentUser.Id is { } id)
             await _auth.LogoutAsync(id);
         return NoContent();
@@ -75,6 +77,8 @@ public class AuthController : ControllerBase
     public async Task<ActionResult<AuthResponse>> ChangePassword(ChangePasswordRequest request)
     {
         if (_currentUser.Id is not { } id) return Unauthorized();
+        if (_currentUser.IsImpersonating)
+            return StatusCode(StatusCodes.Status403Forbidden, new { message = "Password changes are not allowed during impersonation." });
         var result = await _auth.ChangePasswordAsync(id, request);
         return result is null ? Unauthorized() : Ok(result);
     }

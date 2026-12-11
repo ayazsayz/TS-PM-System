@@ -7,8 +7,8 @@ on:
   push:
     branches: [uat]
     paths:
-      - 'admin-portal/**'
-      - '.github/workflows/deploy-admin.yml'
+      - "admin-portal/**"
+      - ".github/workflows/deploy-admin.yml"
   workflow_dispatch: {}
 
 concurrency:
@@ -36,6 +36,7 @@ jobs:
         run: npm run build
         env:
           VITE_API_URL: ${{ vars.BACKEND_API_URL }}
+          VITE_APP_URL: ${{ vars.APP_ORIGIN }}
 
       - name: Deploy to MonsterASP over FTP
         uses: SamKirkland/FTP-Deploy-Action@v4.3.5
